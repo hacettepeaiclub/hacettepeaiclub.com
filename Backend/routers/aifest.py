@@ -4,15 +4,15 @@ Akış:
   1. Admin, etkinlik kayıt sisteminden indirdiği katılımcı Excel'ini AI Fest
      yönetim panelinden (`/yonetim/`) `POST /aifest/participants/import` ile
      yükler. Liste tam senkronize edilir (members.py ile aynı mantık).
-  2. Katılımcı, AI Fest sitesindeki Program Akışı'ndan "Yoklama Ver" der:
-     `POST /aifest/checkin` → TC/okul no + telefonun son 4 hanesi + salondaki
-     ekranda gösterilen oturum kodu.
+  2. Katılımcı, AI Fest sitesinden (/yoklama) cep telefonu numarasını yazar; adı
+     ekranda görünür (`POST /aifest/lookup`) ve `POST /aifest/checkin` ile yoklama
+     verir. Panelden açılırsa salondaki oturum kodu da istenir.
   3. Sahnede `/cekilis/` sayfası, seçilen oturuma yoklama verenler arasından
      çekiliş yapar ve kazananı `POST /aifest/raffle/{oturum}/winners` ile kaydeder.
   4. `GET /aifest/export` yoklama ve çekiliş sonuçlarını Excel olarak indirir.
 
-Gizlilik notu: TC / okul numarası düz metin saklanmaz (HMAC özeti + son 3 hane),
-telefonun yalnızca son 4 hanesi tutulur. Katılımcıya hiçbir zaman liste
+Gizlilik notu: TC / okul numarası ve telefon düz metin saklanmaz (HMAC özetleri;
+TC'nin son 3, telefonun son 4 hanesi tutulur). Katılımcıya hiçbir zaman liste
 dökülmez; yoklama yanıtı yalnızca kişinin ilk adını içerir. Listeleme, çekiliş
 ve dışa aktarma rotaları JWT ister.
 """
@@ -110,6 +110,24 @@ def hash_id(id_number: str) -> str:
     return hmac.new(SECRET_KEY.encode(), id_number.encode(), hashlib.sha256).hexdigest()
 
 
+def normalize_phone(value) -> str:
+    """Cep telefonunu 10 haneye indirger (5XXXXXXXXX). Excel'de 5321112233,
+    "0532 111 22 33", "+90 532…" gibi biçimler gelebilir. Geçersizse ""."""
+    number = digits(value)
+    # Türkiye cep numaraları 5 ile başlar; önündeki 90 / 0 / 0090 / "+90 0" gibi ekleri at.
+    if len(number) > 10 and number.startswith("0090"):
+        number = number[4:]
+    if len(number) > 10 and number.startswith("90"):
+        number = number[2:]
+    number = number.lstrip("0") if len(number) > 10 else number
+    return number if len(number) == 10 and number.startswith("5") else ""
+
+
+def hash_phone(phone10: str) -> str:
+    """Telefonun HMAC özeti — numara düz metin saklanmaz, yoklamada bununla eşleşilir."""
+    return hash_id(f"tel:{phone10}")
+
+
 def first_name(full_name: str) -> str:
     return (full_name or "").split(" ")[0]
 
@@ -205,18 +223,12 @@ def _locate_header(rows: List[list]) -> tuple:
             "type": find("tip"),
             "status": find("durum"),
         }
-        if columns["name"] is not None and columns["id"] is not None:
-            if columns["phone"] is None:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail='Excel dosyasında "GSM" sütunu bulunamadı. '
-                           'Yoklama doğrulaması telefonun son 4 hanesiyle yapıldığı için zorunludur.'
-                )
+        if columns["name"] is not None and columns["phone"] is not None:
             return index, columns
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail='Excel dosyasında "Ad Soyad" ve "TC / Okul No" başlıklı sütunlar bulunamadı. '
+        detail='Excel dosyasında "Ad Soyad" ve "GSM" başlıklı sütunlar bulunamadı. '
                'Lütfen kayıt sisteminden indirdiğiniz katılımcı listesini değiştirmeden yükleyin.'
     )
 
@@ -247,9 +259,11 @@ def parse_participant_workbook(content: bytes) -> tuple:
         return row[position] if position is not None and position < len(row) else None
 
     records: Dict[str, dict] = {}
+    seen_phones: set = set()
+    problems: List[dict] = []
     summary = {"file_rows": 0, "skipped_empty": 0, "skipped_invalid": 0, "duplicates": 0}
 
-    for row in rows[header_index + 1:]:
+    for excel_row, row in enumerate(rows[header_index + 1:], start=header_index + 2):
         full_name = _cell_text(cell(row, "name"))
         if not full_name:
             summary["skipped_empty"] += 1
@@ -257,25 +271,34 @@ def parse_participant_workbook(content: bytes) -> tuple:
         summary["file_rows"] += 1
 
         id_number = digits(cell(row, "id"))
-        phone = digits(cell(row, "phone"))
-        if len(id_number) < 5 or len(phone) < 4:
+        phone = normalize_phone(cell(row, "phone"))
+        if not phone:
             summary["skipped_invalid"] += 1
+            problems.append({"row": excel_row, "name": tr_title(full_name),
+                             "reason": "Cep telefonu boş ya da geçersiz (05XX XXX XX XX olmalı)"})
             continue
 
-        if id_number in records:
+        # Kimlik: TC / okul no varsa o, yoksa telefon (eski yüklemelerle uyumlu kalsın diye TC öncelikli).
+        key = id_number if len(id_number) >= 5 else f"tel:{phone}"
+        if key in records or phone in seen_phones:
             summary["duplicates"] += 1
+            problems.append({"row": excel_row, "name": tr_title(full_name),
+                             "reason": "Aynı telefon / TC ile listede daha önce geçiyor (ilk satır alındı)"})
             continue
+        seen_phones.add(phone)
 
-        records[id_number] = {
-            "id_hash": hash_id(id_number),
-            "id_tail": id_number[-3:],
+        records[key] = {
+            "id_hash": hash_id(key),
+            "id_tail": (id_number if len(id_number) >= 5 else phone)[-3:],
             "full_name": tr_title(full_name),
             "email": _cell_text(cell(row, "email")).lower() or None,
             "phone_last4": phone[-4:],
+            "phone_hash": hash_phone(phone),
             "participant_type": _cell_text(cell(row, "type")) or None,
             "status": _cell_text(cell(row, "status")) or None,
         }
 
+    summary["problems"] = problems
     return list(records.values()), summary
 
 
@@ -453,28 +476,60 @@ async def update_session(
 # ---------------------------------------------------------------------------
 class CheckInRequest(BaseModel):
     session_id: str = Field(max_length=20)
-    id_number: str = Field(max_length=20)
-    phone_last4: str = Field(max_length=4)
-    code: str = Field(max_length=6)
+    phone: str = Field(max_length=20)
+    # Yalnızca /yonetim/ panelinde "Oturum kodu iste" açıksa zorunlu.
+    code: Optional[str] = Field(default=None, max_length=6)
 
 
-NOT_FOUND_MESSAGE = "Kayıt bulunamadı. TC / okul numaranı ve telefonunun son 4 hanesini kontrol et."
+class LookupRequest(BaseModel):
+    phone: str = Field(max_length=20)
+
+
+NOT_FOUND_MESSAGE = "Bu numarayla kayıt bulunamadı. Kayıt olurken yazdığın cep telefonunu gir."
+INVALID_PHONE_MESSAGE = "Geçerli bir cep telefonu numarası gir (05XX XXX XX XX)."
+
+
+async def _participant_by_phone(session: AsyncSession, phone10: str) -> Optional[FestParticipant]:
+    return (await session.execute(
+        select(FestParticipant).where(
+            FestParticipant.phone_hash == hash_phone(phone10),
+            FestParticipant.is_active == True,  # noqa: E712
+        ).limit(1)
+    )).scalar_one_or_none()
+
+
+@router.post("/lookup")
+@limiter.limit("600/minute")
+async def lookup_participant(
+        request: Request,
+        data: LookupRequest,
+        session: AsyncSession = Depends(get_session)
+):
+    """Yoklama formu: numara yazılınca ad soyadı gösterir (kişi doğru kaydı seçtiğini görsün)."""
+    phone10 = normalize_phone(data.phone)
+    if not phone10:
+        raise HTTPException(status_code=400, detail=INVALID_PHONE_MESSAGE)
+    participant = await _participant_by_phone(session, phone10)
+    if not participant:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_MESSAGE)
+    return {"full_name": participant.full_name}
 
 
 @router.post("/checkin")
-# Kampüs Wi-Fi'ında salondaki herkes aynı IP'den çıkabildiği için cömert bir
-# sınır; asıl koruma telefon + kod doğrulaması ve yanlış kod sayacıdır.
+# Kampüs Wi-Fi'ında salondaki herkes aynı IP'den çıkabildiği için cömert bir sınır.
 @limiter.limit("600/minute")
 async def check_in(
         request: Request,
         data: CheckInRequest,
         session: AsyncSession = Depends(get_session)
 ):
-    id_number = digits(data.id_number)
-    phone_last4 = digits(data.phone_last4)
+    phone10 = normalize_phone(data.phone)
+    if not phone10:
+        raise HTTPException(status_code=400, detail=INVALID_PHONE_MESSAGE)
+    require_code = await _get_flag(session, REQUIRE_CODE_KEY, default=REQUIRE_CODE_DEFAULT)
     code = digits(data.code)
-    if not id_number or len(phone_last4) != 4 or not code:
-        raise HTTPException(status_code=400, detail="Lütfen tüm alanları doldur.")
+    if require_code and not code:
+        raise HTTPException(status_code=400, detail="Salondaki ekranda yazan oturum kodunu gir.")
 
     await ensure_sessions(session)
     fest_session = await session.get(FestSession, data.session_id)
@@ -485,25 +540,20 @@ async def check_in(
     if closed_reason:
         raise HTTPException(status_code=403, detail=closed_reason)
 
-    participant = (await session.execute(
-        select(FestParticipant).where(
-            FestParticipant.id_hash == hash_id(id_number),
-            FestParticipant.is_active == True,  # noqa: E712
-        )
-    )).scalar_one_or_none()
-    # Numara yok / telefon tutmuyor → aynı mesaj: liste taranamasın.
-    if not participant or not hmac.compare_digest(participant.phone_last4, phone_last4):
+    participant = await _participant_by_phone(session, phone10)
+    if not participant:
         raise HTTPException(status_code=404, detail=NOT_FOUND_MESSAGE)
 
     if ALLOWED_STATUSES and tr_lower(participant.status or "") not in ALLOWED_STATUSES:
         raise HTTPException(status_code=403, detail="Kaydın bu etkinlik için onaylı görünmüyor. Lütfen görevlilere başvur.")
 
-    failures = _recent_failures(participant.id)
-    if len(failures) >= MAX_CODE_FAILURES:
-        raise HTTPException(status_code=429, detail="Çok fazla hatalı kod denemesi. Biraz sonra tekrar dene.")
-    if not hmac.compare_digest(fest_session.code, code):
-        failures.append(time.monotonic())
-        raise HTTPException(status_code=400, detail="Oturum kodu hatalı. Salondaki ekranı kontrol et.")
+    if require_code:
+        failures = _recent_failures(participant.id)
+        if len(failures) >= MAX_CODE_FAILURES:
+            raise HTTPException(status_code=429, detail="Çok fazla hatalı kod denemesi. Biraz sonra tekrar dene.")
+        if not hmac.compare_digest(fest_session.code, code):
+            failures.append(time.monotonic())
+            raise HTTPException(status_code=400, detail="Oturum kodu hatalı. Salondaki ekranı kontrol et.")
 
     already = await session.scalar(
         select(FestCheckIn.id).where(
@@ -520,7 +570,11 @@ async def check_in(
             await session.rollback()
             already = True
 
-    return {"first_name": first_name(participant.full_name), "already_checked_in": bool(already)}
+    return {
+        "full_name": participant.full_name,
+        "first_name": first_name(participant.full_name),
+        "already_checked_in": bool(already),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -562,14 +616,18 @@ async def raffle_pool(
         raise HTTPException(status_code=404, detail="Oturum bulunamadı.")
 
     rows = (await session.execute(
-        select(FestParticipant)
+        select(FestParticipant, FestCheckIn.created_at)
         .join(FestCheckIn, FestCheckIn.participant_id == FestParticipant.id)
         .where(FestCheckIn.session_id == session_id)
         .order_by(FestCheckIn.created_at)
-    )).scalars().all()
+    )).all()
 
     return {
-        "attendees": [{"participant_id": p.id, "full_name": p.full_name, "id_tail": p.id_tail} for p in rows],
+        "attendees": [
+            {"participant_id": p.id, "full_name": p.full_name, "id_tail": p.id_tail,
+             "participant_type": p.participant_type, "checked_in_at": checked_in_at}
+            for p, checked_in_at in rows
+        ],
         "winners": await _active_winners(session),
     }
 
@@ -698,52 +756,75 @@ async def export_attendance(
 # ---------------------------------------------------------------------------
 #  Site ayarları (AI Fest sitesi)
 # ---------------------------------------------------------------------------
-#: Ana sayfada (mobil) "Yoklamaya Gir" butonu. Değer SiteSetting tablosunda tutulur
-#: (göç gerektirmez); /yonetim/ panelindeki anahtarla açılıp kapanır.
+#: Ana sayfada (mobil) "Yoklamaya Gir" butonu ve yoklamada oturum kodu istenip
+#: istenmeyeceği. Değerler SiteSetting tablosunda tutulur (göç gerektirmez);
+#: /yonetim/ panelindeki anahtarlarla değişir.
 CHECKIN_BUTTON_KEY = "aifest_checkin_button"
+REQUIRE_CODE_KEY = "aifest_require_code"
+#: Ayar hiç kaydedilmemişse: kod istenmez (yalnızca telefon numarası yeter).
+REQUIRE_CODE_DEFAULT = False
+
+_FLAG_DESCRIPTIONS = {
+    CHECKIN_BUTTON_KEY: "AI Fest ana sayfası: mobilde 'Yoklamaya Gir' butonu (1 = açık)",
+    REQUIRE_CODE_KEY: "AI Fest yoklaması: salondaki oturum kodu istensin mi (1 = evet)",
+}
 
 
 class FestConfig(BaseModel):
     checkin_button: bool
+    require_code: bool
 
 
-async def _get_flag(session: AsyncSession, key: str) -> bool:
+class FestConfigUpdate(BaseModel):
+    checkin_button: Optional[bool] = None
+    require_code: Optional[bool] = None
+
+
+async def _get_flag(session: AsyncSession, key: str, default: bool = False) -> bool:
     setting = (await session.execute(select(SiteSetting).where(SiteSetting.key == key))).scalar_one_or_none()
-    return bool(setting and setting.value == "1")
+    return default if setting is None else setting.value == "1"
 
 
-@router.get("/config", response_model=FestConfig)
-async def get_config(session: AsyncSession = Depends(get_session)):
-    """Herkese açık: AI Fest sitesinin anlık ayarları."""
-    return FestConfig(checkin_button=await _get_flag(session, CHECKIN_BUTTON_KEY))
-
-
-@router.put("/config", response_model=FestConfig)
-async def update_config(
-        data: FestConfig,
-        session: AsyncSession = Depends(get_session),
-        current_user: str = Depends(get_current_user)
-):
-    setting = (await session.execute(
-        select(SiteSetting).where(SiteSetting.key == CHECKIN_BUTTON_KEY)
-    )).scalar_one_or_none()
+async def _set_flag(session: AsyncSession, key: str, enabled: bool) -> None:
+    value = "1" if enabled else "0"
+    setting = (await session.execute(select(SiteSetting).where(SiteSetting.key == key))).scalar_one_or_none()
     if setting is None:
-        setting = SiteSetting(
-            key=CHECKIN_BUTTON_KEY,
-            value="0",
-            description="AI Fest ana sayfası: mobilde 'Yoklamaya Gir' butonu (1 = açık)",
-        )
-    setting.value = "1" if data.checkin_button else "0"
+        setting = SiteSetting(key=key, value=value, description=_FLAG_DESCRIPTIONS.get(key))
+    setting.value = value
     session.add(setting)
     try:
         await session.commit()
     except IntegrityError:
         # Aynı anda iki kez oluşturulmaya çalışıldı; mevcut kaydı güncelle.
         await session.rollback()
-        setting = (await session.execute(
-            select(SiteSetting).where(SiteSetting.key == CHECKIN_BUTTON_KEY)
-        )).scalar_one()
-        setting.value = "1" if data.checkin_button else "0"
+        setting = (await session.execute(select(SiteSetting).where(SiteSetting.key == key))).scalar_one()
+        setting.value = value
         session.add(setting)
         await session.commit()
-    return FestConfig(checkin_button=data.checkin_button)
+
+
+async def _read_config(session: AsyncSession) -> FestConfig:
+    return FestConfig(
+        checkin_button=await _get_flag(session, CHECKIN_BUTTON_KEY),
+        require_code=await _get_flag(session, REQUIRE_CODE_KEY, default=REQUIRE_CODE_DEFAULT),
+    )
+
+
+@router.get("/config", response_model=FestConfig)
+async def get_config(session: AsyncSession = Depends(get_session)):
+    """Herkese açık: AI Fest sitesinin anlık ayarları."""
+    return await _read_config(session)
+
+
+@router.put("/config", response_model=FestConfig)
+async def update_config(
+        data: FestConfigUpdate,
+        session: AsyncSession = Depends(get_session),
+        current_user: str = Depends(get_current_user)
+):
+    """Yalnızca gönderilen alanları değiştirir."""
+    if data.checkin_button is not None:
+        await _set_flag(session, CHECKIN_BUTTON_KEY, data.checkin_button)
+    if data.require_code is not None:
+        await _set_flag(session, REQUIRE_CODE_KEY, data.require_code)
+    return await _read_config(session)

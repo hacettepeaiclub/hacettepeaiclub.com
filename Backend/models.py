@@ -172,6 +172,8 @@ class FestParticipant(SQLModel, table=True):
     full_name: str
     email: Optional[str] = Field(default=None)
     phone_last4: str
+    # Cep telefonunun (10 hane) HMAC özeti — yoklama telefon numarasıyla verilir.
+    phone_hash: Optional[str] = Field(default=None, index=True)
     # Excel'deki "Tip (Öğrenci/Misafir)" ve "Durum" (Asil/Yedek) sütunları
     participant_type: Optional[str] = Field(default=None)
     status: Optional[str] = Field(default=None)

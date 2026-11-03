@@ -139,7 +139,7 @@ async def test_aifest_routes_require_auth(async_client: AsyncClient):
         assert (await async_client.get(path)).status_code == 401
 
     # Site ayarı: okuma herkese açık (rota kayıtlı), yazma yetki ister
-    assert "/aifest/config" in paths
+    assert "/aifest/config" in paths and "/aifest/lookup" in paths
     assert (await async_client.put("/aifest/config", json={"checkin_button": True})).status_code == 401
 
 
@@ -157,16 +157,27 @@ def test_fest_participant_workbook_parsing():
     sheet.append([2, "mehmet kaya", "12345678901", 5321112233.0, None, "Misafir", "Yedek"])
     sheet.append([3, "Tekrar Eden", 21927451, "05330000000", None, None, None])
     sheet.append([4, "Telefonsuz", 22222222, "", None, None, None])
+    sheet.append([5, "tc yok", None, "+90 (544) 999 88 77", None, "Misafir", "Asil"])
+    sheet.append([6, "Aynı Telefon", 33333333, "5321112233", None, None, None])
     buffer = io.BytesIO()
     workbook.save(buffer)
 
     records, summary = parse_participant_workbook(buffer.getvalue())
     by_tail = {r["id_tail"]: r for r in records}
 
-    assert set(by_tail) == {"451", "901"}
-    assert summary["duplicates"] == 1 and summary["skipped_invalid"] == 1
+    assert set(by_tail) == {"451", "901", "877"}
+    assert summary["duplicates"] == 2 and summary["skipped_invalid"] == 1
+    # Atlanan satırlar Excel satır numarası ve adıyla raporlanır (başlık 2. satırda → veri 3'ten başlar)
+    assert [(p["row"], p["name"]) for p in summary["problems"]] == [(5, "Tekrar Eden"), (6, "Telefonsuz"), (8, "Aynı Telefon")]
     assert by_tail["451"]["full_name"] == "Ayşe Yılmaz"
     assert by_tail["451"]["phone_last4"] == "4567"
     assert by_tail["901"]["phone_last4"] == "2233"  # Excel'de sayı (float) olarak gelen telefon
     assert by_tail["451"]["id_hash"] == hash_id("21927451")
+    # Telefon 10 haneye normalleşip özetlenir; TC'siz satır telefonla kimliklenir
+    from routers.aifest import hash_phone, normalize_phone
+    assert by_tail["451"]["phone_hash"] == hash_phone("5551234567")
+    assert by_tail["877"]["id_hash"] == hash_id("tel:5449998877")
+    assert [normalize_phone(v) for v in ["05321112233", 5321112233, "+90 532 111 22 33", "+90 0532 111 22 33",
+                                          "0090 532 111 22 33", "0312 111 22 33", "123"]] == \
+        ["5321112233", "5321112233", "5321112233", "5321112233", "5321112233", "", ""]
     assert all("21927451" not in str(v) for v in by_tail["451"].values())

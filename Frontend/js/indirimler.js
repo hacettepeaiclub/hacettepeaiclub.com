@@ -60,33 +60,7 @@ function isDiscountCategory(category) {
         || name.toLocaleLowerCase('en').includes('indirim');
 }
 
-/**
- * Bir kaydın indirim oranı. Asıl alan `discount`; ancak veritabanında bu sütun
- * henüz yoksa (göç çalıştırılmamışsa) admin oranı serbest `tier` alanına
- * yazmış olabilir. Bu yüzden tier YALNIZCA oran gibi görünüyorsa (rakam ya da
- * % içeriyorsa) yedek olarak kullanılır; "Altın", "Platin" gibi seviye
- * değerleri indirim sanılmaz.
- */
-function sponsorDiscountValue(item) {
-  const explicit = (item.discount || '').trim();
-  if (explicit) return explicit;
-
-  const tier = (item.tier || '').trim();
-  return /[\d%]/.test(tier) ? tier : '';
-}
-
-/**
- * İndirim alanı kafeyle yapılan anlaşmanın düz metnidir ("%10 indirim",
- * "Hafta içi 12.00 - 19.00 saatleri arasında %25 indirim. ..."). Admin
- * yalnızca bir sayı yazarsa okunabilirlik için "%" eklenir; geri kalan her
- * şey yazıldığı gibi gösterilir.
- */
-function formatDiscount(raw) {
-    const value = (raw || '').trim();
-    if (!value) return '';
-    if (/^\d+([.,]\d+)?$/.test(value)) return `%${value}`;
-    return value;
-}
+// sponsorDiscountValue / parseDiscountTerms: js/discount-terms.js
 
 // ==================== TEMA ====================
 /**
@@ -296,7 +270,7 @@ class MembershipVerifier {
 
     showResult({ is_member: isMember, full_name: fullName, is_board_member: isBoardMember }) {
         this.result.classList.toggle('is-not-member', !isMember);
-        // Kafe kartlarındaki yönetim kuruluna özel notları gösterir.
+        // Kafe tablolarındaki "Yönetim Kurulu" sütununu gösterir.
         document.body.classList.toggle('is-board-member', Boolean(isMember && isBoardMember));
 
         if (this.resultIcon) {
@@ -407,25 +381,52 @@ function renderDiscountGroup({ category, items }) {
 }
 
 /**
- * Yalnızca yönetim kurulu üyesi doğrulandığında, ilgili kafenin anlaşma
- * metninin yanında kalın olarak gösterilen ek notlar. Kafe, adıyla eşleşir.
+ * Anlaşma metnini (bkz. js/discount-terms.js) tabloya çevirir.
  *
- * Not her zaman sayfaya basılır ama gizlidir; doğrulama sonucu `body`'ye
- * `is-board-member` sınıfı ekleyince görünür. Böylece kafe listesi mi yoksa
- * doğrulama mı önce biterse bitsin doğru görünür.
+ * "Yönetim Kurulu" sütunu yalnızca tarifede en az bir yönetim kuruluna özel
+ * oran varsa üretilir ve varsayılan olarak gizlidir; yönetim kurulu üyesi
+ * doğrulanınca `body.is-board-member` sınıfıyla görünür. Böylece kafe listesi
+ * mi doğrulama mı önce biterse bitsin doğru görünür.
  */
-const BOARD_MEMBER_NOTES = [
-    {
-        match: /madrid/i,
-        text: '%40 indirimler yönetim kurulu üyelerine özel %50 olarak uygulanır.',
-    },
-];
+function renderDiscountTable(item) {
+    // discount-terms.js ayrı dosya; önbellekteki eski bir indirimler.html onu
+    // yüklemiyorsa liste çökmesin, metin düz gösterilsin.
+    if (typeof parseDiscountTerms !== 'function' || typeof sponsorDiscountValue !== 'function') {
+        return `<p class="discount-table-note">${escapeHTML(item.discount || 'Üyelerimize özel indirim')}</p>`;
+    }
 
-function boardMemberNoteFor(item) {
-    const note = BOARD_MEMBER_NOTES.find(entry => entry.match.test(item.name || ''));
-    return note
-        ? ` <strong class="discount-card-board-note">${escapeHTML(note.text)}</strong>`
+    const raw = sponsorDiscountValue(item);
+    const parsed = parseDiscountTerms(raw);
+    const rows = parsed.rows.length ? parsed.rows : [{ note: 'Üyelerimize özel indirim' }];
+    const { hasSchedule, hasBoardRates } = parsed;
+    const columns = hasBoardRates ? 3 : 2;
+
+    const head = hasSchedule
+        ? `<thead><tr>
+                <th scope="col">Gün / Saat</th>
+                <th scope="col">Üye</th>
+                ${hasBoardRates ? '<th scope="col" class="discount-table-board">Yönetim Kurulu</th>' : ''}
+           </tr></thead>`
         : '';
+
+    const body = rows.map(row => {
+        if (row.note) {
+            return `<tr><td class="discount-table-note" colspan="${columns}">${escapeHTML(row.note)}</td></tr>`;
+        }
+        // Yönetim kurulu oranı yazılmamış satırda üyeyle aynı oran geçerlidir.
+        const board = row.board || row.member;
+        const special = row.board && row.board !== row.member;
+        const boardCell = hasBoardRates
+            ? `<td class="discount-table-rate discount-table-board${special ? ' is-special' : ''}">${escapeHTML(board)}</td>`
+            : '';
+        return `<tr>
+            <th scope="row">${escapeHTML(row.label)}</th>
+            <td class="discount-table-rate">${escapeHTML(row.member)}</td>
+            ${boardCell}
+        </tr>`;
+    }).join('');
+
+    return `<table class="discount-table${hasBoardRates ? ' has-board-rates' : ''}">${head}<tbody>${body}</tbody></table>`;
 }
 
 function renderDiscountCard(item) {
@@ -435,12 +436,7 @@ function renderDiscountCard(item) {
             ? `<img src="${escapeHTML(item.logo_url)}" alt="${escapeHTML(item.name)}" loading="lazy">`
             : `<i class="fa-solid fa-mug-saucer"></i>`;
 
-    // Anlaşma metni birkaç cümle olabildiği için rozet değil, adın altında
-    // sarılan bir satır olarak basılır (telefonda tam genişlik kullanır).
-    const terms = formatDiscount(sponsorDiscountValue(item));
-    const termsHtml = `<p class="discount-card-terms">${
-        terms ? escapeHTML(terms) : 'Üyelerimize özel indirim'
-    }${boardMemberNoteFor(item)}</p>`;
+    const termsHtml = renderDiscountTable(item);
 
     const captionHtml = item.caption
         ? `<span class="discount-card-caption">${escapeHTML(item.caption)}</span>`
@@ -455,8 +451,8 @@ function renderDiscountCard(item) {
         <div class="discount-card-body">
             <span class="discount-card-name">${nameHtml}</span>
             ${captionHtml}
-            ${termsHtml}
         </div>
+        ${termsHtml}
     </li>`;
 }
 

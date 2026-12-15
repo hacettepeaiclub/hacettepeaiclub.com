@@ -4663,9 +4663,11 @@ body.past-hero .discount-result-status.is-board-member {
 
 .discount-card {
   display: flex;
-  /* Anlaşma metni birkaç satır sürebilir; logo ortada yüzmesin, üstte dursun. */
-  align-items: flex-start;
-  gap: 16px;
+  /* Logo + ad ilk satırda; tarife tablosu alt satırda kartın tam genişliğini
+     kullanır (telefonda logonun yanına sıkışmasın diye). */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 16px;
   padding: 16px 20px;
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
@@ -4732,37 +4734,95 @@ body.past-hero .discount-result-status.is-board-member {
   color: var(--text-muted);
 }
 
-/* Anlaşma metni: kafeyle yapılan anlaşmanın düz cümlesi ("Hafta içi 12.00 -
-   19.00 saatleri arasında %25 indirim. ..."). Önceden sağda sabit genişlikli
-   bir rozetti; birkaç cümlelik metin oraya sığmadığı için adın altına, tam
-   genişlikte sarılan bir satıra taşındı. Sol çizgi listeyi taranabilir tutar. */
-.discount-card-terms {
-  margin: 6px 0 0;
-  max-width: none;
-  padding: 8px 12px;
-  font-size: 0.92rem;
+/* Tarife tablosu (bkz. js/discount-terms.js). "Yönetim Kurulu" sütunu
+   varsayılan gizli; yönetim kurulu üyesi doğrulanınca body'ye eklenen
+   `is-board-member` sınıfıyla görünür. */
+.discount-table {
+  flex: 1 1 100%;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+  border: 1px solid rgba(21, 128, 61, 0.28);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.discount-table thead th {
+  padding: 7px 10px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  text-align: left;
+  color: #ffffff;
+  background: var(--discount-green);
+}
+
+/* Oran sütunlarının başlıkları da ortalı */
+.discount-table thead th:not(:first-child) {
+  text-align: center;
+}
+
+.discount-table tbody tr {
+  background: rgba(21, 128, 61, 0.08);
+}
+
+.discount-table tbody tr + tr > * {
+  border-top: 1px solid rgba(21, 128, 61, 0.2);
+}
+
+.discount-table tbody th,
+.discount-table td {
+  padding: 9px 10px;
+  vertical-align: middle;
+}
+
+.discount-table tbody th {
   font-weight: 600;
-  line-height: 1.55;
+  text-align: left;
   color: var(--text-primary);
-  background: rgba(21, 128, 61, 0.12);
-  border-left: 3px solid var(--discount-green);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
-/* Yönetim kuruluna özel ek not (ör. Coffee de Madrid'de %40 yerine %50).
-   Varsayılan gizli; yönetim kurulu üyesi doğrulanınca body'ye eklenen
-   `is-board-member` sınıfıyla görünür (bkz. indirimler.js). */
-.discount-card-board-note {
-  display: none;
+.discount-table-rate {
+  /* width:1% + nowrap → sütun yalnızca oranın genişliği kadar olur,
+     kalan yer gün/saat sütununa kalır */
+  width: 1%;
+  white-space: nowrap;
+  text-align: center;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
   font-weight: 800;
+  color: var(--discount-green-text);
 }
 
-/* Anlaşma metni zaten yarı kalın; not ayrı satırda durunca kasada bir
-   bakışta fark edilir. */
-body.is-board-member .discount-card-board-note {
-  display: block;
-  margin-top: 6px;
+.discount-table-note {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* Yönetim kurulu sütunu: yalnızca doğrulanmış yönetim kurulu üyesine.
+   Başlığı ve özel oranları "Yönetim Kurulu Üyesi" unvanıyla aynı kırmızı. */
+.discount-table-board {
+  display: none;
+}
+
+body.is-board-member .discount-table-board {
+  display: table-cell;
+}
+
+.discount-table thead th.discount-table-board {
+  background: #b91c1c;
+}
+
+.discount-table-board.is-special {
+  color: #f87171;
+}
+
+body.past-hero .discount-table-board.is-special {
+  color: #dc2626;
 }
 
 .discount-list-loading,
@@ -4825,9 +4885,13 @@ body.is-board-member .discount-card-board-note {
     height: 52px;
   }
 
-  .discount-card-terms {
-    font-size: 0.9rem;
-    padding: 8px 10px;
+  .discount-table tbody th,
+  .discount-table td {
+    padding: 8px;
+  }
+
+  .discount-table thead th {
+    padding: 7px 8px;
   }
 }
 

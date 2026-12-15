@@ -1419,26 +1419,19 @@ function isDiscountCategory(category) {
 }
 
 /**
- * Bir kaydın indirim oranı. Asıl alan `discount`; ancak veritabanında bu sütun
- * henüz yoksa (göç çalıştırılmamışsa) admin oranı serbest `tier` alanına
- * yazmış olabilir. Bu yüzden tier YALNIZCA oran gibi görünüyorsa (rakam ya da
- * % içeriyorsa) yedek olarak kullanılır; "Altın", "Platin" gibi seviye
- * değerleri indirim sanılmaz.
+ * Ana sayfa rozeti için kısa indirim özeti (bkz. js/discount-terms.js).
+ *
+ * discount-terms.js ayrı bir dosya. Tarayıcı önbelleğinde o dosyayı yüklemeyen
+ * eski bir index.html kalmışsa yardımcılar tanımsız olur; o durumda tüm sponsor
+ * bölümü çökmesin diye metnin ilk satırına düşülür.
  */
-function sponsorDiscountValue(item) {
-  const explicit = (item.discount || '').trim();
-  if (explicit) return explicit;
-
-  const tier = (item.tier || '').trim();
-  return /[\d%]/.test(tier) ? tier : '';
-}
-
-/** Yalın sayılar "%15" olarak; serbest metinler olduğu gibi gösterilir. */
-function formatDiscount(raw) {
-  const value = (raw || '').trim();
-  if (!value) return '';
-  if (/^\d+([.,]\d+)?$/.test(value)) return `%${value}`;
-  return value;
+function discountSummaryFor(item) {
+  if (typeof summarizeDiscountTerms !== 'function' || typeof sponsorDiscountValue !== 'function') {
+    // "Hafta içi 12.00 - 19.00 | %25" → "%25 indirim"; düz metinse ilk satır
+    const first = (item.discount || '').split('\n')[0].split('|').map(part => part.trim());
+    return first.length > 1 && first[1] ? `${first[1]} indirim` : first[0];
+  }
+  return summarizeDiscountTerms(sponsorDiscountValue(item));
 }
 
 /**
@@ -1532,7 +1525,8 @@ function buildSponsorCard(item, index, items, showDiscount = false) {
     ? `<span class="sponsor-caption">${escapeHTML(item.caption)}</span>`
     : '';
 
-  const discount = showDiscount ? formatDiscount(sponsorDiscountValue(item)) : '';
+  // Ana sayfada tablonun tamamı değil, kısa özet: "%10 indirim", "%25 - %40 indirim".
+  const discount = showDiscount ? discountSummaryFor(item) : '';
   const discountBadge = discount
     ? `<span class="sponsor-discount-badge"><i class="fa-solid fa-percent"></i><span>${escapeHTML(discount)}</span></span>`
     : '';
@@ -1607,12 +1601,14 @@ function openSponsorForm(existing = null) {
       },
       {
         name: 'discount',
-        label: 'Üye İndirimi / Anlaşma Metni (opsiyonel)',
+        label: 'Üye İndirimi / Tarife (opsiyonel)',
         type: 'textarea',
-        rows: 3,
-        placeholder: 'Örn: Hafta içi 12.00 - 19.00 saatleri arasında %25 indirim. Hafta sonu %40 indirim.',
+        rows: 4,
+        placeholder: 'Hafta içi 12.00 - 19.00 | %25\nHafta içi 19.00 - 23.00 | %40 | %50\nHafta sonu | %40 | %50',
         hint: 'Yalnızca "İndirim kategorisi" işaretli bir kategori seçtiyseniz kullanılır. '
-          + 'Yazdığınız metin Üye İndirimleri sayfasında olduğu gibi gösterilir.',
+          + 'Her satır tabloda bir satırdır: "Gün / saat | Üye oranı | Yönetim kurulu oranı". '
+          + 'Üçüncü sütun isteğe bağlıdır ve yalnızca yönetim kurulu üyelerine gösterilir. '
+          + 'Tek bir oran için yalnızca "%10" yazmanız yeterli.',
       },
     ],
     onSubmit: async (data) => {

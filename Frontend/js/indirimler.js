@@ -404,7 +404,7 @@ function renderDiscountTable(item) {
     const head = hasSchedule
         ? `<thead><tr>
                 <th scope="col">Gün / Saat</th>
-                <th scope="col">Üye</th>
+                <th scope="col">Aktif Üye</th>
                 ${hasBoardRates ? '<th scope="col" class="discount-table-board">Yönetim Kurulu</th>' : ''}
            </tr></thead>`
         : '';
@@ -415,9 +415,8 @@ function renderDiscountTable(item) {
         }
         // Yönetim kurulu oranı yazılmamış satırda üyeyle aynı oran geçerlidir.
         const board = row.board || row.member;
-        const special = row.board && row.board !== row.member;
         const boardCell = hasBoardRates
-            ? `<td class="discount-table-rate discount-table-board${special ? ' is-special' : ''}">${escapeHTML(board)}</td>`
+            ? `<td class="discount-table-rate discount-table-board${row.board ? ' is-special' : ''}">${escapeHTML(board)}</td>`
             : '';
         return `<tr>
             <th scope="row">${escapeHTML(row.label)}</th>

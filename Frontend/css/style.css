@@ -4653,7 +4653,8 @@ body.discount-page #footer {
 
 .discount-card {
   display: flex;
-  align-items: center;
+  /* Anlaşma metni birkaç satır sürebilir; logo ortada yüzmesin, üstte dursun. */
+  align-items: flex-start;
   gap: 16px;
   padding: 16px 20px;
   background: var(--glass-bg);
@@ -4721,55 +4722,37 @@ body.discount-page #footer {
   color: var(--text-muted);
 }
 
-/* İndirim oranı: kartın sağ ucunda, listenin taranabilir olmasını sağlayan
-   tek vurgu noktası. */
-.discount-rate {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 78px;
+/* Anlaşma metni: kafeyle yapılan anlaşmanın düz cümlesi ("Hafta içi 12.00 -
+   19.00 saatleri arasında %25 indirim. ..."). Önceden sağda sabit genişlikli
+   bir rozetti; birkaç cümlelik metin oraya sığmadığı için adın altına, tam
+   genişlikte sarılan bir satıra taşındı. Sol çizgi listeyi taranabilir tutar. */
+.discount-card-terms {
+  margin: 6px 0 0;
+  max-width: none;
   padding: 8px 12px;
-  font-family: var(--font-heading);
-  font-size: 1.3rem;
-  font-weight: 800;
-  line-height: 1.1;
-  color: #ffffff;
-  text-align: center;
-  background: var(--discount-green);
-  border-radius: var(--radius-sm);
-  max-width: 42%;
-}
-
-.discount-rate small {
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  opacity: 0.85;
-}
-
-/* Serbest metinli oranlar ("%10 (kahvede)") iri puntoda kartın yarısını
-   kaplayıp kurum adını birkaç satıra bölüyordu. Bu varyant küçük puntoyla
-   sarar; rozet hiçbir durumda kartın %42'sinden geniş olamaz. */
-.discount-rate--long {
-  font-size: 0.86rem;
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background: rgba(21, 128, 61, 0.12);
+  border-left: 3px solid var(--discount-green);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   overflow-wrap: anywhere;
 }
 
-.discount-rate--long small {
-  font-size: 0.62rem;
+/* Yönetim kuruluna özel ek not (ör. Coffee de Madrid'de %40 yerine %50).
+   Varsayılan gizli; yönetim kurulu üyesi doğrulanınca body'ye eklenen
+   `is-board-member` sınıfıyla görünür (bkz. indirimler.js). */
+.discount-card-board-note {
+  display: none;
+  font-weight: 800;
 }
 
-.discount-rate--empty {
-  font-size: 0.86rem;
-  font-weight: 700;
-  background: rgba(21, 128, 61, 0.14);
-  color: var(--discount-green-text);
+/* Anlaşma metni zaten yarı kalın; not ayrı satırda durunca kasada bir
+   bakışta fark edilir. */
+body.is-board-member .discount-card-board-note {
+  display: block;
+  margin-top: 6px;
 }
 
 .discount-list-loading,
@@ -4832,11 +4815,9 @@ body.discount-page #footer {
     height: 52px;
   }
 
-  .discount-rate {
-    min-width: 66px;
-    max-width: 38%;
-    font-size: 1.12rem;
-    padding: 7px 9px;
+  .discount-card-terms {
+    font-size: 0.9rem;
+    padding: 8px 10px;
   }
 }
 
@@ -4875,21 +4856,31 @@ body.past-hero .discount-verify-input:focus {
    İndirim kategorisindeki kafeler ana sayfada da oranıyla görünür; böylece
    iki ekran arasında ayrı bir liste tutulmaz.
    -------------------------------------------------------------------------- */
+/* Anlaşma metni birkaç cümle olabildiği için tek satırlık hap değil, kartın
+   genişliğinde sarılan bir kutu. Kısa metinde ("%10 indirim") yine hap gibi
+   görünür. */
 .sponsor-discount-badge {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  padding: 4px 12px;
+  max-width: 100%;
+  padding: 5px 12px;
   font-family: var(--font-heading);
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.3px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: #ffffff;
   background: var(--discount-green);
-  border-radius: var(--radius-full);
+  border-radius: 12px;
 }
 
 .sponsor-discount-badge i {
+  flex: 0 0 auto;
+  margin-top: 0.3em;
   font-size: 0.75em;
 }
 
@@ -4935,6 +4926,17 @@ body.past-hero .discount-verify-input:focus {
 
 .member-import-stat--wide strong {
   font-size: 0.92rem;
+}
+
+/* İstatistik ızgarasının içinde, iki kolona yayılan uyarı satırı. */
+.member-import-board-missing {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  max-width: none;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: left;
+  color: #ffb74d;
 }
 
 .member-import-warning {

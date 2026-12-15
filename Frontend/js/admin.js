@@ -1534,7 +1534,7 @@ function buildSponsorCard(item, index, items, showDiscount = false) {
 
   const discount = showDiscount ? formatDiscount(sponsorDiscountValue(item)) : '';
   const discountBadge = discount
-    ? `<span class="sponsor-discount-badge"><i class="fa-solid fa-percent"></i>${escapeHTML(discount)} indirim</span>`
+    ? `<span class="sponsor-discount-badge"><i class="fa-solid fa-percent"></i><span>${escapeHTML(discount)}</span></span>`
     : '';
 
   const inner = `
@@ -1607,10 +1607,12 @@ function openSponsorForm(existing = null) {
       },
       {
         name: 'discount',
-        label: 'Üye İndirimi (opsiyonel)',
-        placeholder: 'Örn: %15',
+        label: 'Üye İndirimi / Anlaşma Metni (opsiyonel)',
+        type: 'textarea',
+        rows: 3,
+        placeholder: 'Örn: Hafta içi 12.00 - 19.00 saatleri arasında %25 indirim. Hafta sonu %40 indirim.',
         hint: 'Yalnızca "İndirim kategorisi" işaretli bir kategori seçtiyseniz kullanılır. '
-          + 'Sayı yazarsanız (örn. 15) otomatik olarak "%15" gösterilir.',
+          + 'Yazdığınız metin Üye İndirimleri sayfasında olduğu gibi gösterilir.',
       },
     ],
     onSubmit: async (data) => {
@@ -2049,10 +2051,26 @@ function openMemberImportModal() {
           day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
         })
       : 'hiç yüklenmedi';
+    // Yönetim kurulu listesi (routers/members.py → BOARD_MEMBER_NAMES) ad-soyad
+    // ile eşleşir. Eşleşmeyen ad, o kişinin indirim sayfasında "Aktif Üyemiz"
+    // olarak görüneceği anlamına gelir; burada açıkça listelenir.
+    const missing = Array.isArray(stats.board_missing) ? stats.board_missing : [];
+    const boardHtml = stats.board_total
+      ? `<div class="member-import-stat member-import-stat--wide">
+           <strong>${stats.board_matched} / ${stats.board_total}</strong>
+           <span>yönetim kurulu üyesi listede eşleşti</span>
+         </div>
+         ${missing.length ? `<p class="member-import-board-missing">
+           <i class="fa-solid fa-triangle-exclamation"></i>
+           Listede bulunamadı (yazım farkı olabilir): ${missing.map(escapeHTML).join(', ')}
+         </p>` : ''}`
+      : '';
+
     statsBox.innerHTML = `
       <div class="member-import-stat"><strong>${stats.active}</strong><span>aktif üye</span></div>
       <div class="member-import-stat"><strong>${stats.total - stats.active}</strong><span>pasif kayıt</span></div>
       <div class="member-import-stat member-import-stat--wide"><strong>${escapeHTML(updated)}</strong><span>son güncelleme</span></div>
+      ${boardHtml}
     `;
   };
 

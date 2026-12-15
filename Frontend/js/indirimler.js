@@ -76,9 +76,10 @@ function sponsorDiscountValue(item) {
 }
 
 /**
- * İndirim alanı serbest metindir: "15", "%15", "%10 (kahvede)" gibi değerler
- * gelebilir. Yalın sayılar okunabilirlik için "%" ile gösterilir; geri kalan
- * her şey admin ne yazdıysa öyle bırakılır.
+ * İndirim alanı kafeyle yapılan anlaşmanın düz metnidir ("%10 indirim",
+ * "Hafta içi 12.00 - 19.00 saatleri arasında %25 indirim. ..."). Admin
+ * yalnızca bir sayı yazarsa okunabilirlik için "%" eklenir; geri kalan her
+ * şey yazıldığı gibi gösterilir.
  */
 function formatDiscount(raw) {
     const value = (raw || '').trim();
@@ -293,8 +294,10 @@ class MembershipVerifier {
         }
     }
 
-    showResult({ is_member: isMember, full_name: fullName }) {
+    showResult({ is_member: isMember, full_name: fullName, is_board_member: isBoardMember }) {
         this.result.classList.toggle('is-not-member', !isMember);
+        // Kafe kartlarındaki yönetim kuruluna özel notları gösterir.
+        document.body.classList.toggle('is-board-member', Boolean(isMember && isBoardMember));
 
         if (this.resultIcon) {
             this.resultIcon.className = isMember
@@ -303,7 +306,9 @@ class MembershipVerifier {
         }
 
         if (this.resultStatus) {
-            this.resultStatus.textContent = isMember ? 'Aktif Üyemiz' : 'Üyelik Bulunamadı';
+            this.resultStatus.textContent = !isMember
+                ? 'Üyelik Bulunamadı'
+                : (isBoardMember ? 'Yönetim Kurulu Üyesi' : 'Aktif Üyemiz');
         }
 
         if (this.resultName) {
@@ -324,6 +329,7 @@ class MembershipVerifier {
     }
 
     reset() {
+        document.body.classList.remove('is-board-member');
         forgetMember();
         this.result.setAttribute('hidden', '');
         this.form.removeAttribute('hidden');
@@ -398,6 +404,28 @@ function renderDiscountGroup({ category, items }) {
     </div>`;
 }
 
+/**
+ * Yalnızca yönetim kurulu üyesi doğrulandığında, ilgili kafenin anlaşma
+ * metninin yanında kalın olarak gösterilen ek notlar. Kafe, adıyla eşleşir.
+ *
+ * Not her zaman sayfaya basılır ama gizlidir; doğrulama sonucu `body`'ye
+ * `is-board-member` sınıfı ekleyince görünür. Böylece kafe listesi mi yoksa
+ * doğrulama mı önce biterse bitsin doğru görünür.
+ */
+const BOARD_MEMBER_NOTES = [
+    {
+        match: /madrid/i,
+        text: '%40 indirimler yönetim kurulu üyelerine özel %50 olarak uygulanır.',
+    },
+];
+
+function boardMemberNoteFor(item) {
+    const note = BOARD_MEMBER_NOTES.find(entry => entry.match.test(item.name || ''));
+    return note
+        ? ` <strong class="discount-card-board-note">${escapeHTML(note.text)}</strong>`
+        : '';
+}
+
 function renderDiscountCard(item) {
     const logoHtml = item.logo_url && item.logo_url.startsWith('fa-')
         ? `<i class="${escapeHTML(item.logo_url)}"></i>`
@@ -405,16 +433,12 @@ function renderDiscountCard(item) {
             ? `<img src="${escapeHTML(item.logo_url)}" alt="${escapeHTML(item.name)}" loading="lazy">`
             : `<i class="fa-solid fa-mug-saucer"></i>`;
 
-    const discount = formatDiscount(sponsorDiscountValue(item));
-    // "%15" gibi kısa oranlar iri puntoyla; "%10 (kahvede)" gibi serbest
-    // metinler daha küçük puntoyla basılır, aksi halde rozet kartın yarısını
-    // kaplayıp kurum adını sıkıştırıyor.
-    const rateClass = discount.replace(/\s+/g, '').length > 6
-        ? 'discount-rate discount-rate--long'
-        : 'discount-rate';
-    const badgeHtml = discount
-        ? `<span class="${rateClass}">${escapeHTML(discount)}<small>indirim</small></span>`
-        : `<span class="discount-rate discount-rate--empty">Üyelere<small>özel</small></span>`;
+    // Anlaşma metni birkaç cümle olabildiği için rozet değil, adın altında
+    // sarılan bir satır olarak basılır (telefonda tam genişlik kullanır).
+    const terms = formatDiscount(sponsorDiscountValue(item));
+    const termsHtml = `<p class="discount-card-terms">${
+        terms ? escapeHTML(terms) : 'Üyelerimize özel indirim'
+    }${boardMemberNoteFor(item)}</p>`;
 
     const captionHtml = item.caption
         ? `<span class="discount-card-caption">${escapeHTML(item.caption)}</span>`
@@ -429,8 +453,8 @@ function renderDiscountCard(item) {
         <div class="discount-card-body">
             <span class="discount-card-name">${nameHtml}</span>
             ${captionHtml}
+            ${termsHtml}
         </div>
-        ${badgeHtml}
     </li>`;
 }
 

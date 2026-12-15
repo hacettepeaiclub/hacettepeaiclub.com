@@ -76,6 +76,61 @@ def tr_title(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+#  Yönetim kurulu
+# ---------------------------------------------------------------------------
+#: İndirim sayfasında bu kişiler için "Aktif Üyemiz" yerine "Yönetim Kurulu
+#: Üyesi" yazılır. Excel'de rol bilgisi olmadığı için eşleşme ad-soyad
+#: üzerinden yapılır; liste değiştiğinde yalnızca burası güncellenir.
+#: Eşleşmeyen bir ad (yazım farkı) admin panelindeki "Üyeleri Güncelle"
+#: ekranında uyarı olarak gösterilir, sessizce kaybolmaz.
+BOARD_MEMBER_NAMES = (
+    "Alican Çopur",
+    "Metehan Özcan",
+    "Erva Ahsen Uzunbel",
+    "Selim Yaşar",
+    "Zeynep Kuralay",
+    "Irmak Ateş",
+    "Rahime Gülçin Eroğlu",
+    "Elif Ünal",
+    "Elife Döndü Şimşek",
+    "Ayşe Sena Dikkartın",
+    "Ramazan Ulutürk",
+    "Çağrı Orkun Okatan",
+    "Hanım Nisa Paylan",
+    "Muhammed Furkan Taşatan",
+    "Metin Bera Süslü",
+    "Ataberk Özşaşal",
+)
+
+# Excel'deki yazımla buradaki yazım arasında Türkçe karakter farkı olabilir
+# (ÇOPUR / COPUR, ATEŞ / ATES). Karşılaştırma bu yüzden sadeleştirilmiş anahtar
+# üzerinden yapılır.
+_TR_FOLD = str.maketrans({
+    "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u",
+    "â": "a", "î": "i", "û": "u",
+})
+
+
+def name_key(name: str) -> str:
+    """Ad eşleştirme anahtarı: 'Alican ÇOPUR ' → 'alican copur'."""
+    return " ".join(tr_lower(name or "").translate(_TR_FOLD).split())
+
+
+#: Eşleştirme anahtarı → listedeki doğru yazım.
+_BOARD_MEMBER_BY_KEY = {name_key(name): name for name in BOARD_MEMBER_NAMES}
+
+
+def board_member_name(full_name: str) -> Optional[str]:
+    """Yönetim kurulu üyesiyse adın listedeki doğru yazımını, değilse None döner.
+
+    Excel bazı adları Türkçe karaktersiz tutuyor ("CAGRI ORKUN OKATAN" →
+    "Cagrı Orkun Okatan"); yönetim kurulu üyelerinde ekranda listedeki doğru
+    yazım ("Çağrı Orkun Okatan") gösterilir.
+    """
+    return _BOARD_MEMBER_BY_KEY.get(name_key(full_name))
+
+
+# ---------------------------------------------------------------------------
 #  E-posta → kullanıcı adı
 # ---------------------------------------------------------------------------
 def nickname_from_email(raw: str) -> str:
@@ -253,9 +308,15 @@ async def verify_member(
     member = result.scalar_one_or_none()
 
     if not member:
-        return {"is_member": False, "full_name": None}
+        return {"is_member": False, "full_name": None, "is_board_member": False}
 
-    return {"is_member": True, "full_name": member.full_name, "nickname": member.nickname}
+    board_name = board_member_name(member.full_name)
+    return {
+        "is_member": True,
+        "full_name": board_name or member.full_name,
+        "nickname": member.nickname,
+        "is_board_member": board_name is not None,
+    }
 
 
 @router.post("/import")
@@ -369,7 +430,23 @@ async def member_stats(
     )
     last_updated = await session.scalar(select(func.max(Member.updated_at)))
 
-    return {"total": total or 0, "active": active or 0, "last_updated": last_updated}
+    # Yönetim kurulu listesindeki adlardan hangileri aktif üye listesinde
+    # bulunamıyor? Bulunamayan ad, o kişinin indirim sayfasında "Aktif Üyemiz"
+    # olarak görüneceği anlamına gelir (yazım farkı ya da listede yok).
+    names = await session.execute(
+        select(Member.full_name).where(Member.is_active == True)  # noqa: E712
+    )
+    active_keys = {name_key(full_name) for (full_name,) in names.all()}
+    board_missing = [name for name in BOARD_MEMBER_NAMES if name_key(name) not in active_keys]
+
+    return {
+        "total": total or 0,
+        "active": active or 0,
+        "last_updated": last_updated,
+        "board_total": len(BOARD_MEMBER_NAMES),
+        "board_matched": len(BOARD_MEMBER_NAMES) - len(board_missing),
+        "board_missing": board_missing,
+    }
 
 
 @router.get("/", response_model=List[Member])

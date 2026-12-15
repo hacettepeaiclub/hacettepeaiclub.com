@@ -181,3 +181,21 @@ def test_fest_participant_workbook_parsing():
                                           "0090 532 111 22 33", "0312 111 22 33", "123"]] == \
         ["5321112233", "5321112233", "5321112233", "5321112233", "5321112233", "", ""]
     assert all("21927451" not in str(v) for v in by_tail["451"].values())
+
+
+# 10. TEST: Yönetim kurulu eşleştirmesi Türkçe karakter farkına dayanıklı
+def test_board_member_matching():
+    from routers.members import board_member_name
+
+    # Excel adları tr_title'dan geçmiş hâliyle gelir
+    assert board_member_name("Alican Çopur") == "Alican Çopur"
+    assert board_member_name("Irmak Ateş") == "Irmak Ateş"
+    # Gerçek listede Türkçe karaktersiz kayıtlı ("CAGRI ORKUN OKATAN"):
+    # eşleşmeli ve ekranda doğru yazım gösterilmeli
+    assert board_member_name("Cagrı Orkun Okatan") == "Çağrı Orkun Okatan"
+    # Fazladan boşluk / büyük harf eşleşmeyi bozmamalı
+    assert board_member_name("  RAHİME   GÜLÇİN EROĞLU ") == "Rahime Gülçin Eroğlu"
+    # Benzer ama farklı adlar eşleşmemeli
+    assert board_member_name("Elif Ünalan") is None
+    assert board_member_name("Gülçin Eroğlu") is None
+    assert board_member_name("") is None

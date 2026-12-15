@@ -309,6 +309,8 @@ class MembershipVerifier {
             this.resultStatus.textContent = !isMember
                 ? 'Üyelik Bulunamadı'
                 : (isBoardMember ? 'Yönetim Kurulu Üyesi' : 'Aktif Üyemiz');
+            // "Yönetim Kurulu Üyesi" kırmızı, "Aktif Üyemiz" yeşil kalır.
+            this.resultStatus.classList.toggle('is-board-member', Boolean(isMember && isBoardMember));
         }
 
         if (this.resultName) {

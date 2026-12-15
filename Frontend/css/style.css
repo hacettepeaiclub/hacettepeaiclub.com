@@ -4617,6 +4617,16 @@ body.discount-page #footer {
   color: #ef5350;
 }
 
+/* Yönetim kurulu unvanı kırmızı. Koyu zeminde açık ton (#f87171, ~6:1),
+   açık temada koyu ton (#dc2626, ~4.8:1) — iki temada da okunur. */
+.discount-result-status.is-board-member {
+  color: #f87171;
+}
+
+body.past-hero .discount-result-status.is-board-member {
+  color: #dc2626;
+}
+
 .discount-result-hint {
   margin: 4px auto 0;
   max-width: 44ch;

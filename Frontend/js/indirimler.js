@@ -403,7 +403,7 @@ function renderDiscountTable(item) {
 
     const head = hasSchedule
         ? `<thead><tr>
-                <th scope="col">Gün / Saat</th>
+                <th scope="col">${discountLabelsAreSchedule(parsed.rows) ? 'Gün / Saat' : ''}</th>
                 <th scope="col">Aktif Üye</th>
                 ${hasBoardRates ? '<th scope="col" class="discount-table-board">Yönetim Kurulu</th>' : ''}
            </tr></thead>`

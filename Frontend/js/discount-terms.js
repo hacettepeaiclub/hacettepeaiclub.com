@@ -85,6 +85,17 @@ function parseDiscountTerms(raw) {
 }
 
 /**
+ * Tarife satırlarının etiketleri gün/saat mi ("Hafta içi 12.00 - 19.00",
+ * "Hafta sonu")? Öyleyse tablo başlığında "Gün / Saat" yazar; "Yemeklerde"
+ * gibi bir kapsam etiketinde başlık boş kalır, yoksa yanlış okunur.
+ */
+function discountLabelsAreSchedule(rows) {
+    const labels = rows.filter(row => row.label).map(row => row.label);
+    const dayOrTime = /\d|hafta|gün|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|sabah|öğle|akşam|gece/i;
+    return labels.length > 0 && labels.every(label => dayOrTime.test(label));
+}
+
+/**
  * Ana sayfadaki küçük rozet için tek satırlık özet:
  * "%10 indirim", saat dilimli tarifede "%25 - %40 indirim".
  * Oran bulunamazsa ilk satır olduğu gibi döner.
@@ -104,5 +115,12 @@ function summarizeDiscountTerms(raw) {
     }
 
     const span = rates.length === 1 ? rates[0] : `${rates[0]} - ${rates[rates.length - 1]}`;
+
+    // Tek satırlık tarifede etiket bilgi taşır: "Yemeklerde %10 indirim".
+    // (Varsayılan "Üye indirimi" etiketi eklenmez; birden çok satırda da özet kısa kalır.)
+    const priced = rows.filter(row => row.member);
+    if (priced.length === 1 && priced[0].label && priced[0].label !== 'Üye indirimi') {
+        return `${priced[0].label} ${span} indirim`;
+    }
     return `${span} indirim`;
 }
